@@ -19,7 +19,16 @@ public class EfRepository<TEntity>(FitnessClubDbContext context) : IRepository<T
     public async Task<TEntity> AddAsync(TEntity entity)
     {
         context.Entry(entity).State = EntityState.Added;
-        await context.SaveChangesAsync();
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            context.ChangeTracker.Clear();
+            throw;
+        }
+
         return entity;
     }
 

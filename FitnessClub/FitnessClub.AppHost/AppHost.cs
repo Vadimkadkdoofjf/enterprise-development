@@ -5,12 +5,16 @@ var database = builder.AddPostgres("postgres")
     .WithDataVolume()
     .AddDatabase("fitnessclub");
 
-builder.AddProject<Projects.FitnessClub_Api>("fitnessclub-api")
+var api = builder.AddProject<Projects.FitnessClub_Api>(
+        "fitnessclub-api",
+        launchProfileName: "https")
     .WithReference(database)
-    .WaitFor(database);
+    .WaitFor(database)
+    .WithHttpHealthCheck("/health", endpointName: "https");
 
-builder.AddProject<Projects.FitnessClub_Generator>("fitnessclub-generator");
+builder.AddProject<Projects.FitnessClub_Generator>("fitnessclub-generator")
+    .WithReference(api)
+    .WithEnvironment("ApiAddress", api.GetEndpoint("https"))
+    .WaitFor(api);
 
 builder.Build().Run();
-
-

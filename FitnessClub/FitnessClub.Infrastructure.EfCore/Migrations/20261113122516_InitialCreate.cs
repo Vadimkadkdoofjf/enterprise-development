@@ -4,10 +4,10 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-#pragma warning disable CA1814 
+#pragma warning disable CA1814
 
-namespace FitnessClub.Infrastructure.EfCore.Migrations
-{
+namespace FitnessClub.Infrastructure.EfCore.Migrations;
+
     /// <inheritdoc />
     public partial class InitialCreate : Migration
     {
@@ -258,4 +258,3 @@ namespace FitnessClub.Infrastructure.EfCore.Migrations
                 name: "Specializations");
         }
     }
-}

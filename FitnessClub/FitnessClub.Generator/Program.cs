@@ -2,7 +2,10 @@ using Bogus;
 using FitnessClub.Contracts.Grpc;
 using Grpc.Net.Client;
 
-var address = args.FirstOrDefault() ?? "http://localhost:5182";
+var address = args.FirstOrDefault()
+    ?? Environment.GetEnvironmentVariable("services__fitnessclub-api__https__0")
+    ?? Environment.GetEnvironmentVariable("services__fitnessclub-api__http__0")
+    ?? "https://localhost:7004";
 using var channel = GrpcChannel.ForAddress(address);
 using var call = new ClientGenerator.ClientGeneratorClient(channel).StreamClients();
 var faker = new Faker("ru");
