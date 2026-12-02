@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Serialization;
+using FitnessClub.Api.Grpc;
+using System.Text.Json.Serialization;
 using FitnessClub.Application;
 using FitnessClub.Contracts.Dtos;
 using FitnessClub.Infrastructure.EfCore;
@@ -11,6 +12,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddNpgsqlDbContext<FitnessClubDbContext>("fitnessclub");
 builder.Services.AddPostgresRepositories();
 builder.Services.AddApplication();
+builder.Services.AddGrpc();
 builder.Services.AddControllers().AddJsonOptions(options =>
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter<GenderDto>()));
 builder.Services.AddProblemDetails();
@@ -41,6 +43,10 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseAuthorization();
+app.MapGrpcService<ClientGeneratorGrpcService>();
 app.MapControllers();
 
 app.Run();
+
+
+

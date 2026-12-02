@@ -9,4 +9,8 @@ builder.AddProject<Projects.FitnessClub_Api>("fitnessclub-api")
     .WithReference(database)
     .WaitFor(database);
 
+builder.AddProject<Projects.FitnessClub_Generator>("fitnessclub-generator");
+
 builder.Build().Run();
+
+

@@ -10,4 +10,5 @@
     <Project Path="FitnessClub.Tests/FitnessClub.Tests.csproj" />
   </Folder>
   <Project Path="FitnessClub.AppHost/FitnessClub.AppHost.csproj" Id="fb4ecbb8-5243-40d0-b2ad-51328b420394" />
+  <Project Path="FitnessClub.Generator/FitnessClub.Generator.csproj" />
 </Solution>
