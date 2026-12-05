@@ -5,12 +5,12 @@ using FitnessClub.Contracts.Dtos;
 using FitnessClub.Contracts.Messaging;
 using FitnessClub.Contracts.Services;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace FitnessClub.Api.Messaging;
 
 /// <summary>
-/// Получает сообщения о регистрации клиентов из Kafka
-/// и сохраняет их в базе данных.
+/// Получает сообщения о регистрации клиентов из Kafka и сохраняет их в базе данных.
 /// </summary>
 public sealed class ClientRegistrationConsumer(
     IServiceScopeFactory scopeFactory,
@@ -19,6 +19,7 @@ public sealed class ClientRegistrationConsumer(
     : BackgroundService
 {
     private const string Topic = "fitnessclub-clients";
+    private const int MaxSaveAttempts = 5;
 
     protected override async Task ExecuteAsync(
         CancellationToken stoppingToken)
@@ -88,7 +89,7 @@ public sealed class ClientRegistrationConsumer(
                 {
                     logger.LogWarning(
                         exception,
-                        "Получено некорректное JSON-сообщение. Offset: {Offset}",
+                        "Некорректное JSON-сообщение. Offset: {Offset}",
                         result.Offset);
 
                     consumer.Commit(result);
@@ -143,12 +144,8 @@ public sealed class ClientRegistrationConsumer(
         CreateClientDto dto,
         CancellationToken cancellationToken)
     {
-        var attempt = 0;
-
-        while (!cancellationToken.IsCancellationRequested)
+        for (var attempt = 1; attempt <= MaxSaveAttempts; attempt++)
         {
-            attempt++;
-
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
@@ -178,19 +175,63 @@ public sealed class ClientRegistrationConsumer(
                 return;
             }
             catch (DbUpdateException exception)
+                when (IsUniqueConstraintViolation(exception))
+            {
+                logger.LogWarning(
+                    exception,
+                    "Клиент {EventId} не сохранён: " +
+                    "номер паспорта уже существует.",
+                    message.EventId);
+
+                consumer.Commit(result);
+                return;
+            }
+            catch (DbUpdateException exception)
             {
                 logger.LogError(
                     exception,
                     "Ошибка БД при обработке {EventId}. " +
-                    "Повторная попытка: {Attempt}",
+                    "Попытка {Attempt}/{MaxAttempts}.",
                     message.EventId,
-                    attempt);
+                    attempt,
+                    MaxSaveAttempts);
+
+                if (attempt == MaxSaveAttempts)
+                {
+                    logger.LogCritical(
+                        "Не удалось сохранить сообщение {EventId} " +
+                        "после {MaxAttempts} попыток. " +
+                        "Сообщение не подтверждено.",
+                        message.EventId,
+                        MaxSaveAttempts);
+
+                    throw;
+                }
 
                 await Task.Delay(
-                    TimeSpan.FromSeconds(Math.Min(attempt * 2, 30)),
+                    TimeSpan.FromSeconds(Math.Min(attempt * 2, 10)),
                     cancellationToken);
             }
         }
+    }
+
+    private static bool IsUniqueConstraintViolation(
+        DbUpdateException exception)
+    {
+        var currentException = exception.InnerException;
+
+        while (currentException is not null)
+        {
+            if (currentException is PostgresException postgresException
+                && postgresException.SqlState == "23505")
+            {
+                return true;
+            }
+
+            currentException = currentException.InnerException;
+        }
+
+        return false;
     }
 
     private static bool TryCreateDto(
@@ -233,8 +274,8 @@ public sealed class ClientRegistrationConsumer(
         if (!isValid)
         {
             errors.AddRange(
-                validationResults
-                    .Select(result => result.ErrorMessage ?? "Ошибка валидации."));
+                validationResults.Select(
+                    result => result.ErrorMessage ?? "Ошибка валидации."));
         }
 
         return isValid;
