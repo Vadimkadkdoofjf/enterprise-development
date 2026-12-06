@@ -2,8 +2,7 @@
 namespace FitnessClub.Contracts.Messaging;
 
 /// <summary>
-/// Сообщение о регистрации нового клиента фитнес-клуба.
-/// Используется для передачи данных через Apache Kafka.
+/// Сообщение о регистрации нового клиента фитнес-клуба. Используется для передачи данных через Apache Kafka.
 /// </summary>
 public sealed class ClientRegistrationMessage
 {

@@ -12,8 +12,7 @@ using Npgsql;
 namespace FitnessClub.Api.Messaging;
 
 /// <summary>
-/// Получает сообщения о регистрации клиентов из Kafka
-/// и сохраняет их в PostgreSQL с защитой от повторной обработки.
+/// Получает сообщения о регистрации клиентов из Kafka и сохраняет их в PostgreSQL с защитой от повторной обработки.
 /// </summary>
 public sealed class ClientRegistrationConsumer(
     IServiceScopeFactory scopeFactory,
