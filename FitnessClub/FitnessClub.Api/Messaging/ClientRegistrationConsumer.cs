@@ -4,13 +4,16 @@ using Confluent.Kafka;
 using FitnessClub.Contracts.Dtos;
 using FitnessClub.Contracts.Messaging;
 using FitnessClub.Contracts.Services;
+using FitnessClub.Infrastructure.EfCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace FitnessClub.Api.Messaging;
 
 /// <summary>
-/// Получает сообщения о регистрации клиентов из Kafka и сохраняет их в базе данных.
+/// Получает сообщения о регистрации клиентов из Kafka
+/// и сохраняет их в PostgreSQL с защитой от повторной обработки.
 /// </summary>
 public sealed class ClientRegistrationConsumer(
     IServiceScopeFactory scopeFactory,
@@ -48,7 +51,8 @@ public sealed class ClientRegistrationConsumer(
         consumer.Subscribe(Topic);
 
         logger.LogInformation(
-            "Kafka Consumer подписан на топик {Topic}.", Topic);
+            "Kafka Consumer подписан на топик {Topic}.",
+            Topic);
 
         try
         {
@@ -82,8 +86,9 @@ public sealed class ClientRegistrationConsumer(
 
                 try
                 {
-                    message = JsonSerializer.Deserialize<ClientRegistrationMessage>(
-                        result.Message.Value);
+                    message =
+                        JsonSerializer.Deserialize<ClientRegistrationMessage>(
+                            result.Message.Value);
                 }
                 catch (JsonException exception)
                 {
@@ -106,7 +111,20 @@ public sealed class ClientRegistrationConsumer(
                     continue;
                 }
 
-                if (!TryCreateDto(message, out var dto, out var errors))
+                if (message.EventId == Guid.Empty)
+                {
+                    logger.LogWarning(
+                        "Получено сообщение без EventId. Offset: {Offset}",
+                        result.Offset);
+
+                    consumer.Commit(result);
+                    continue;
+                }
+
+                if (!TryCreateDto(
+                        message,
+                        out var dto,
+                        out var errors))
                 {
                     logger.LogWarning(
                         "Сообщение {EventId} отклонено: {Errors}",
@@ -146,26 +164,60 @@ public sealed class ClientRegistrationConsumer(
     {
         for (var attempt = 1; attempt <= MaxSaveAttempts; attempt++)
         {
+            await using var scope = scopeFactory.CreateAsyncScope();
+
+            var context = scope.ServiceProvider
+                .GetRequiredService<FitnessClubDbContext>();
+
+            var clientService = scope.ServiceProvider
+                .GetRequiredService<IClientService>();
+
+            await using var transaction =
+                await context.Database.BeginTransactionAsync(
+                    cancellationToken);
+
             try
             {
-                await using var scope = scopeFactory.CreateAsyncScope();
+                var affectedRows =
+                    await context.Database.ExecuteSqlInterpolatedAsync(
+                        $"""
+                        INSERT INTO "ProcessedKafkaEvents"
+                            ("EventId", "ProcessedAtUtc")
+                        VALUES
+                            ({message.EventId}, {DateTime.UtcNow})
+                        ON CONFLICT ("EventId") DO NOTHING
+                        """,
+                        cancellationToken);
 
-                var clientService = scope.ServiceProvider
-                    .GetRequiredService<IClientService>();
+                if (affectedRows == 0)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+
+                    logger.LogInformation(
+                        "Событие {EventId} уже обработано. " +
+                        "Повторная обработка пропущена.",
+                        message.EventId);
+
+                    consumer.Commit(result);
+                    return;
+                }
 
                 var client = await clientService.CreateAsync(dto);
 
-                consumer.Commit(result);
+                await transaction.CommitAsync(cancellationToken);
 
                 logger.LogInformation(
                     "Клиент {ClientId} сохранён. EventId: {EventId}",
                     client.Id,
                     message.EventId);
 
+                consumer.Commit(result);
                 return;
             }
             catch (ArgumentException exception)
             {
+                await TryRollbackAsync(transaction);
+
                 logger.LogWarning(
                     exception,
                     "Данные клиента {EventId} отклонены.",
@@ -177,6 +229,8 @@ public sealed class ClientRegistrationConsumer(
             catch (DbUpdateException exception)
                 when (IsUniqueConstraintViolation(exception))
             {
+                await TryRollbackAsync(transaction);
+
                 logger.LogWarning(
                     exception,
                     "Клиент {EventId} не сохранён: " +
@@ -188,6 +242,8 @@ public sealed class ClientRegistrationConsumer(
             }
             catch (DbUpdateException exception)
             {
+                await TryRollbackAsync(transaction);
+
                 logger.LogError(
                     exception,
                     "Ошибка БД при обработке {EventId}. " +
@@ -212,6 +268,27 @@ public sealed class ClientRegistrationConsumer(
                     TimeSpan.FromSeconds(Math.Min(attempt * 2, 10)),
                     cancellationToken);
             }
+            catch
+            {
+                await TryRollbackAsync(transaction);
+                throw;
+            }
+        }
+    }
+
+    private async Task TryRollbackAsync(
+        IDbContextTransaction transaction)
+    {
+        try
+        {
+            await transaction.RollbackAsync(
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                exception,
+                "Не удалось выполнить откат транзакции PostgreSQL.");
         }
     }
 
@@ -275,7 +352,8 @@ public sealed class ClientRegistrationConsumer(
         {
             errors.AddRange(
                 validationResults.Select(
-                    result => result.ErrorMessage ?? "Ошибка валидации."));
+                    result => result.ErrorMessage
+                        ?? "Ошибка валидации."));
         }
 
         return isValid;

@@ -17,7 +17,7 @@ namespace FitnessClub.Infrastructure.EfCore.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -623,6 +623,19 @@ namespace FitnessClub.Infrastructure.EfCore.Migrations
                             StartTime = new DateTime(2026, 11, 10, 10, 0, 0, 0, DateTimeKind.Utc),
                             TrainerId = 10
                         });
+                });
+
+            modelBuilder.Entity("FitnessClub.Infrastructure.EfCore.Entities.ProcessedKafkaEvent", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ProcessedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("EventId");
+
+                    b.ToTable("ProcessedKafkaEvents", (string)null);
                 });
 
             modelBuilder.Entity("FitnessClub.Domain.Entities.Trainer", b =>
