@@ -67,7 +67,7 @@ public static class SeedData
                 Id = id,
                 PassportNumber = $"1000 {100000 + id}",
                 FullName = $"{lastNames[id - 1]} {firstNames[id - 1]} "
-                    + "Александрович",
+                    + (id % 2 == 0 ? "Александровна" : "Александрович"),
                 Gender = id % 2 == 0 ? Gender.Female : Gender.Male,
                 BirthDate = new DateTime(1990 + id, id, Math.Min(id + 5, 28)),
                 Phone = $"+799900000{id:D2}",

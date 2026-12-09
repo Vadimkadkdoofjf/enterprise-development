@@ -9,7 +9,7 @@ public sealed class ClientRegistrationMessage
     /// <summary>
     /// Уникальный идентификатор сообщения.
     /// </summary>
-    public Guid EventId { get; set; } = Guid.NewGuid();
+    public required Guid EventId { get; set; }
 
     /// <summary>
     /// Номер паспорта клиента.

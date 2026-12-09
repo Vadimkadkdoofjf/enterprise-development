@@ -19,6 +19,7 @@ var api = builder.AddProject<Projects.FitnessClub_Api>(
 
 builder.AddProject<Projects.FitnessClub_Generator>("fitnessclub-generator")
     .WithReference(kafka)
+    .WaitFor(api)
     .WaitFor(kafka);
 
 builder.Build().Run();

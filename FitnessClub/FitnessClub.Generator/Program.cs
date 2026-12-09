@@ -1,9 +1,12 @@
 using System.Text.Json;
 using Bogus;
+using Bogus.DataSets;
 using Confluent.Kafka;
+using FitnessClub.Contracts.Dtos;
 using FitnessClub.Contracts.Messaging;
 
-const string topic = "fitnessclub-clients";
+const string clientTopic = "fitnessclub-clients";
+const string trainingTopic = "fitnessclub-trainings";
 const int clientCount = 10;
 const int maxAttempts = 10;
 
@@ -28,12 +31,14 @@ var today = DateTime.UtcNow.Date;
 
 for (var i = 0; i < clientCount; i++)
 {
+    var gender = faker.PickRandom<Name.Gender>();
+
     var message = new ClientRegistrationMessage
     {
         EventId = Guid.NewGuid(),
         PassportNumber = $"{faker.Random.Int(1000, 9999)} {faker.Random.Int(100000, 999999)}",
-        FullName = faker.Name.FullName(),
-        Gender = i % 2 == 0 ? "Male" : "Female",
+        FullName = faker.Name.FullName(gender),
+        Gender = gender == Name.Gender.Male ? "Male" : "Female",
         BirthDate = faker.Date.Past(40, today.AddYears(-18)),
         Phone = faker.Phone.PhoneNumber("+7##########"),
         SubscriptionStartDate = today,
@@ -44,9 +49,31 @@ for (var i = 0; i < clientCount; i++)
 
     await PublishWithRetryAsync(
         producer,
-        topic,
+        clientTopic,
         message.PassportNumber,
         json,
+        maxAttempts);
+
+    // В начальных данных клиенты, тренеры и залы имеют ID от 1 до 10.
+    var trainingMessage = new TrainingRegistrationMessage
+    {
+        EventId = Guid.NewGuid(),
+        Training = new CreateTrainingDto
+        {
+            ClientId = faker.Random.Int(1, 10),
+            TrainerId = faker.Random.Int(1, 10),
+            HallId = faker.Random.Int(1, 10),
+            StartTime = today.AddDays(faker.Random.Int(1, 14)).AddHours(faker.Random.Int(9, 20)),
+            DurationMinutes = faker.PickRandom(30, 45, 60),
+            IsTrial = faker.Random.Bool()
+        }
+    };
+
+    await PublishWithRetryAsync(
+        producer,
+        trainingTopic,
+        trainingMessage.Training.ClientId.ToString(),
+        JsonSerializer.Serialize(trainingMessage),
         maxAttempts);
 }
 
@@ -59,7 +86,7 @@ if (remainingMessages > 0)
 }
 
 Console.WriteLine(
-    $"Генерация завершена. Отправлено сообщений: {clientCount}.");
+    $"Генерация завершена. Клиентов: {clientCount}, записей на занятия: {clientCount}.");
 
 return;
 
